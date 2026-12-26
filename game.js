@@ -4,6 +4,47 @@ const CENTER_X = GAME_WIDTH / 2;
 const CENTER_Y = GAME_HEIGHT / 2;
 
 /**
+ * Core game states for Horology Planisphere.
+ */
+const GameState = Object.freeze({
+  MENU: "MENU",
+  LEVEL_SELECT: "LEVEL_SELECT",
+  PLAYING: "PLAYING",
+  PAUSED: "PAUSED",
+  LEVEL_COMPLETE: "LEVEL_COMPLETE",
+  WIN: "WIN",
+  GAME_OVER: "GAME_OVER",
+});
+
+/**
+ * Allowed state transitions to guarantee only one active state at a time.
+ */
+const STATE_TRANSITIONS = Object.freeze({
+  [GameState.MENU]: [GameState.LEVEL_SELECT, GameState.PLAYING],
+  [GameState.LEVEL_SELECT]: [GameState.MENU, GameState.PLAYING],
+  [GameState.PLAYING]: [
+    GameState.PAUSED,
+    GameState.LEVEL_COMPLETE,
+    GameState.WIN,
+    GameState.GAME_OVER,
+    GameState.MENU,
+  ],
+  [GameState.PAUSED]: [GameState.PLAYING, GameState.MENU],
+  [GameState.LEVEL_COMPLETE]: [
+    GameState.PLAYING,
+    GameState.WIN,
+    GameState.LEVEL_SELECT,
+    GameState.MENU,
+  ],
+  [GameState.WIN]: [GameState.MENU, GameState.LEVEL_SELECT, GameState.PLAYING],
+  [GameState.GAME_OVER]: [
+    GameState.PLAYING,
+    GameState.LEVEL_SELECT,
+    GameState.MENU,
+  ],
+});
+
+/**
  * Shared game state for Horology Planisphere.
  */
 const state = {
@@ -13,15 +54,96 @@ const state = {
   height: GAME_HEIGHT,
   scale: 1,
   initialized: false,
-  mode: "menu",
+  currentState: GameState.MENU,
   soundEnabled: true,
   selectedLevel: 1,
+  levelElapsed: 0,
   lastTime: 0,
   elapsed: 0,
+  rafId: null,
   gears: [],
   motes: [],
   bgStars: [],
+  ui: {},
 };
+
+/**
+ * Transitions cleanly to a single target state if allowed.
+ */
+function setGameState(nextState, options = {}) {
+  const current = state.currentState;
+  if (!Object.values(GameState).includes(nextState)) {
+    console.warn(`Invalid game state: ${nextState}`);
+    return false;
+  }
+  if (nextState === current) return false;
+
+  const allowed = STATE_TRANSITIONS[current] || [];
+  if (!allowed.includes(nextState)) {
+    console.warn(`Blocked invalid transition: ${current} -> ${nextState}`);
+    return false;
+  }
+
+  state.currentState = nextState;
+
+  if (typeof options.level === "number") {
+    state.selectedLevel = options.level;
+  }
+  if (nextState === GameState.PLAYING && current !== GameState.PAUSED) {
+    state.levelElapsed = 0;
+  }
+
+  syncUIWithState();
+  return true;
+}
+
+/**
+ * Ensures only the UI corresponding to the active game state is visible.
+ */
+function syncUIWithState() {
+  const { mainMenu, menuModal, btnBackToMenu, modalTitle, modalBody } =
+    state.ui;
+  if (!mainMenu || !menuModal || !btnBackToMenu) return;
+
+  mainMenu.classList.add("is-hidden");
+  menuModal.classList.add("is-hidden");
+  btnBackToMenu.classList.add("is-hidden");
+
+  switch (state.currentState) {
+    case GameState.MENU:
+      mainMenu.classList.remove("is-hidden");
+      break;
+    case GameState.LEVEL_SELECT:
+      mainMenu.classList.remove("is-hidden");
+      if (modalTitle && modalBody) {
+        modalTitle.textContent = "Level Selection";
+        modalBody.innerHTML = `<div class="level-grid">
+          <button type="button" class="level-btn" data-level="1">Level I — Brass Dial</button>
+          <button type="button" class="level-btn" data-level="2">Level II — Twin Gears</button>
+          <button type="button" class="level-btn" data-level="3">Level III — Arcane Ring</button>
+          <button type="button" class="level-btn" data-level="4">Level IV — Grand Orrery</button>
+        </div>`;
+        modalBody.querySelectorAll(".level-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            setGameState(GameState.PLAYING, {
+              level: Number(btn.dataset.level),
+            });
+          });
+        });
+      }
+      menuModal.classList.remove("is-hidden");
+      break;
+    case GameState.PLAYING:
+    case GameState.PAUSED:
+    case GameState.LEVEL_COMPLETE:
+    case GameState.WIN:
+    case GameState.GAME_OVER:
+      btnBackToMenu.classList.remove("is-hidden");
+      break;
+    default:
+      break;
+  }
+}
 
 /**
  * Keeps the canvas responsive while preserving the 1280x720 internal resolution.
@@ -589,32 +711,70 @@ function drawMagicalDetails(ctx) {
 }
 
 /**
- * Advances gear rotations and elapsed time.
+ * Draws a centered translucent status banner for overlay states.
+ */
+function drawStateOverlay(ctx, title, subtitle, accentColor = "#f3d796") {
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 11, 20, 0.62)";
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = accentColor;
+  ctx.font = 'bold 48px Georgia, "Times New Roman", serif';
+  ctx.fillText(title, CENTER_X, CENTER_Y - 18);
+
+  ctx.fillStyle = "#e2d4b5";
+  ctx.font = '20px Georgia, "Times New Roman", serif';
+  ctx.fillText(subtitle, CENTER_X, CENTER_Y + 32);
+  ctx.restore();
+}
+
+/**
+ * Updates only the active game state so multiple states never run together.
  */
 function update(dt) {
-  state.elapsed += dt;
-  for (const gear of state.gears) {
-    gear.angle += gear.speed * dt;
+  switch (state.currentState) {
+    case GameState.MENU:
+    case GameState.LEVEL_SELECT:
+      state.elapsed += dt;
+      for (const gear of state.gears) {
+        gear.angle += gear.speed * dt;
+      }
+      break;
+    case GameState.PLAYING:
+      state.elapsed += dt;
+      state.levelElapsed += dt;
+      for (const gear of state.gears) {
+        gear.angle += gear.speed * dt;
+      }
+      break;
+    case GameState.PAUSED:
+    case GameState.LEVEL_COMPLETE:
+    case GameState.WIN:
+    case GameState.GAME_OVER:
+      // Freeze simulation while in terminal or paused states
+      break;
+    default:
+      break;
   }
 }
 
 /**
- * Renders the full Horology Planisphere environment.
+ * Renders the Horology Planisphere scene for the single active game state.
  */
 function render() {
   const { ctx } = state;
   if (!ctx) return;
 
+  // Base pocketwatch environment
   drawBackground(ctx);
 
-  // Flank gears outside the main watch bezel
   drawGear(ctx, state.gears[5]);
   drawGear(ctx, state.gears[6]);
 
-  // Pocketwatch casing & inner face
   drawWatchFrames(ctx);
 
-  // Clip interior gears and details inside the circular watch face
   ctx.save();
   ctx.beginPath();
   ctx.arc(CENTER_X, CENTER_Y, 294, 0, Math.PI * 2);
@@ -627,10 +787,52 @@ function render() {
 
   drawClockDecorations(ctx);
   drawMagicalDetails(ctx);
+
+  // State-specific rendering layer
+  switch (state.currentState) {
+    case GameState.PLAYING:
+      ctx.save();
+      ctx.fillStyle = "rgba(243, 215, 150, 0.9)";
+      ctx.font = 'bold 18px Georgia, "Times New Roman", serif';
+      ctx.textAlign = "right";
+      ctx.fillText(`LEVEL ${state.selectedLevel}`, GAME_WIDTH - 24, 34);
+      ctx.restore();
+      break;
+    case GameState.PAUSED:
+      drawStateOverlay(ctx, "PAUSED", "Press P or Escape to Resume");
+      break;
+    case GameState.LEVEL_COMPLETE:
+      drawStateOverlay(
+        ctx,
+        "LEVEL COMPLETE",
+        `Level ${state.selectedLevel} restored — returning or advancing`
+      );
+      break;
+    case GameState.WIN:
+      drawStateOverlay(
+        ctx,
+        "VICTORY",
+        "The Horology Planisphere is fully aligned",
+        "#7be6ff"
+      );
+      break;
+    case GameState.GAME_OVER:
+      drawStateOverlay(
+        ctx,
+        "TIME EXPIRED",
+        "Return to Main Menu to try again",
+        "#ff8a7a"
+      );
+      break;
+    case GameState.MENU:
+    case GameState.LEVEL_SELECT:
+    default:
+      break;
+  }
 }
 
 /**
- * Main animation loop.
+ * Main animation loop driven by requestAnimationFrame.
  */
 function loop(timestamp) {
   if (!state.lastTime) state.lastTime = timestamp;
@@ -639,11 +841,11 @@ function loop(timestamp) {
 
   update(dt);
   render();
-  requestAnimationFrame(loop);
+  state.rafId = requestAnimationFrame(loop);
 }
 
 /**
- * Initializes interactive Main Menu buttons and modal panels.
+ * Initializes interactive Main Menu buttons, modal panels, and pause hotkeys.
  */
 function setupMenu() {
   const mainMenu = document.getElementById("mainMenu");
@@ -658,47 +860,40 @@ function setupMenu() {
   const btnModalBack = document.getElementById("btnModalBack");
   const btnBackToMenu = document.getElementById("btnBackToMenu");
 
-  const startLevel = (level) => {
-    state.selectedLevel = level;
-    state.mode = "playing";
-    mainMenu.classList.add("is-hidden");
-    menuModal.classList.add("is-hidden");
-    btnBackToMenu.classList.remove("is-hidden");
+  state.ui = {
+    mainMenu,
+    menuModal,
+    modalTitle,
+    modalBody,
+    btnBackToMenu,
   };
 
-  const openModal = (title, htmlContent) => {
+  const openInfoModal = (title, htmlContent) => {
     modalTitle.textContent = title;
     modalBody.innerHTML = htmlContent;
     menuModal.classList.remove("is-hidden");
   };
 
   const closeModal = () => {
-    menuModal.classList.add("is-hidden");
+    if (state.currentState === GameState.LEVEL_SELECT) {
+      setGameState(GameState.MENU);
+    } else {
+      menuModal.classList.add("is-hidden");
+    }
   };
 
-  btnPlay?.addEventListener("click", () => startLevel(state.selectedLevel));
+  btnPlay?.addEventListener("click", () =>
+    setGameState(GameState.PLAYING, { level: state.selectedLevel })
+  );
 
-  btnLevels?.addEventListener("click", () => {
-    openModal(
-      "Level Selection",
-      `<div class="level-grid">
-        <button type="button" class="level-btn" data-level="1">Level I — Brass Dial</button>
-        <button type="button" class="level-btn" data-level="2">Level II — Twin Gears</button>
-        <button type="button" class="level-btn" data-level="3">Level III — Arcane Ring</button>
-        <button type="button" class="level-btn" data-level="4">Level IV — Grand Orrery</button>
-      </div>`
-    );
-    modalBody.querySelectorAll(".level-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        startLevel(Number(btn.dataset.level));
-      });
-    });
-  });
+  btnLevels?.addEventListener("click", () =>
+    setGameState(GameState.LEVEL_SELECT)
+  );
 
   btnHowToPlay?.addEventListener("click", () => {
-    openModal(
+    openInfoModal(
       "How to Play",
-      "<p>Rotate and align the pocketwatch gears to restore the flow of time. Match the golden clock markings with the glowing arcane rings to unlock each level.</p>"
+      "<p>Rotate and align the pocketwatch gears to restore the flow of time. Press <strong>P</strong> or <strong>Esc</strong> during play to pause.</p>"
     );
   });
 
@@ -709,7 +904,7 @@ function setupMenu() {
   });
 
   btnCredits?.addEventListener("click", () => {
-    openModal(
+    openInfoModal(
       "Credits",
       "<p><strong>Horology Planisphere</strong></p><p>Designed &amp; built with HTML5 Canvas, CSS3, and JavaScript.</p>"
     );
@@ -717,10 +912,16 @@ function setupMenu() {
 
   btnModalBack?.addEventListener("click", closeModal);
 
-  btnBackToMenu?.addEventListener("click", () => {
-    state.mode = "menu";
-    mainMenu.classList.remove("is-hidden");
-    btnBackToMenu.classList.add("is-hidden");
+  btnBackToMenu?.addEventListener("click", () => setGameState(GameState.MENU));
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "p" || event.key === "P" || event.key === "Escape") {
+      if (state.currentState === GameState.PLAYING) {
+        setGameState(GameState.PAUSED);
+      } else if (state.currentState === GameState.PAUSED) {
+        setGameState(GameState.PLAYING);
+      }
+    }
   });
 }
 
@@ -749,10 +950,11 @@ function initGame() {
 
   buildSceneData();
   setupMenu();
+  syncUIWithState();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
 
-  requestAnimationFrame(loop);
+  state.rafId = requestAnimationFrame(loop);
 }
 
 window.addEventListener("DOMContentLoaded", initGame);
