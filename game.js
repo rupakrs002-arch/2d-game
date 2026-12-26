@@ -13,6 +13,9 @@ const state = {
   height: GAME_HEIGHT,
   scale: 1,
   initialized: false,
+  mode: "menu",
+  soundEnabled: true,
+  selectedLevel: 1,
   lastTime: 0,
   elapsed: 0,
   gears: [],
@@ -640,7 +643,89 @@ function loop(timestamp) {
 }
 
 /**
- * Initializes the canvas, 2D context, scene data, responsive sizing, and loop.
+ * Initializes interactive Main Menu buttons and modal panels.
+ */
+function setupMenu() {
+  const mainMenu = document.getElementById("mainMenu");
+  const menuModal = document.getElementById("menuModal");
+  const modalTitle = document.getElementById("modalTitle");
+  const modalBody = document.getElementById("modalBody");
+  const btnPlay = document.getElementById("btnPlay");
+  const btnLevels = document.getElementById("btnLevels");
+  const btnHowToPlay = document.getElementById("btnHowToPlay");
+  const btnSound = document.getElementById("btnSound");
+  const btnCredits = document.getElementById("btnCredits");
+  const btnModalBack = document.getElementById("btnModalBack");
+  const btnBackToMenu = document.getElementById("btnBackToMenu");
+
+  const startLevel = (level) => {
+    state.selectedLevel = level;
+    state.mode = "playing";
+    mainMenu.classList.add("is-hidden");
+    menuModal.classList.add("is-hidden");
+    btnBackToMenu.classList.remove("is-hidden");
+  };
+
+  const openModal = (title, htmlContent) => {
+    modalTitle.textContent = title;
+    modalBody.innerHTML = htmlContent;
+    menuModal.classList.remove("is-hidden");
+  };
+
+  const closeModal = () => {
+    menuModal.classList.add("is-hidden");
+  };
+
+  btnPlay?.addEventListener("click", () => startLevel(state.selectedLevel));
+
+  btnLevels?.addEventListener("click", () => {
+    openModal(
+      "Level Selection",
+      `<div class="level-grid">
+        <button type="button" class="level-btn" data-level="1">Level I — Brass Dial</button>
+        <button type="button" class="level-btn" data-level="2">Level II — Twin Gears</button>
+        <button type="button" class="level-btn" data-level="3">Level III — Arcane Ring</button>
+        <button type="button" class="level-btn" data-level="4">Level IV — Grand Orrery</button>
+      </div>`
+    );
+    modalBody.querySelectorAll(".level-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        startLevel(Number(btn.dataset.level));
+      });
+    });
+  });
+
+  btnHowToPlay?.addEventListener("click", () => {
+    openModal(
+      "How to Play",
+      "<p>Rotate and align the pocketwatch gears to restore the flow of time. Match the golden clock markings with the glowing arcane rings to unlock each level.</p>"
+    );
+  });
+
+  btnSound?.addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    btnSound.textContent = state.soundEnabled ? "Sound: ON" : "Sound: OFF";
+    btnSound.setAttribute("aria-pressed", String(state.soundEnabled));
+  });
+
+  btnCredits?.addEventListener("click", () => {
+    openModal(
+      "Credits",
+      "<p><strong>Horology Planisphere</strong></p><p>Designed &amp; built with HTML5 Canvas, CSS3, and JavaScript.</p>"
+    );
+  });
+
+  btnModalBack?.addEventListener("click", closeModal);
+
+  btnBackToMenu?.addEventListener("click", () => {
+    state.mode = "menu";
+    mainMenu.classList.remove("is-hidden");
+    btnBackToMenu.classList.add("is-hidden");
+  });
+}
+
+/**
+ * Initializes the canvas, 2D context, scene data, menu, responsive sizing, and loop.
  */
 function initGame() {
   const canvas = document.getElementById("gameCanvas");
@@ -663,6 +748,7 @@ function initGame() {
   state.initialized = true;
 
   buildSceneData();
+  setupMenu();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
 

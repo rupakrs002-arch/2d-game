@@ -8,14 +8,61 @@
 </head>
 <body>
   <main class="game-container">
-    <canvas
-      id="gameCanvas"
-      width="1280"
-      height="720"
-      aria-label="Horology Planisphere game canvas"
-    ></canvas>
+    <div class="game-stage" id="gameStage">
+      <canvas
+        id="gameCanvas"
+        width="1280"
+        height="720"
+        aria-label="Horology Planisphere game canvas"
+      ></canvas>
+
+      <!-- Main Menu Overlay -->
+      <section class="menu-overlay" id="mainMenu" aria-label="Main Menu">
+        <div class="menu-panel">
+          <p class="menu-eyebrow">Chrono-Arcane Mechanism</p>
+          <h1 class="menu-title">HOROLOGY<br />PLANISPHERE</h1>
+          <div class="menu-divider" aria-hidden="true"></div>
+
+          <nav class="menu-buttons" aria-label="Game Navigation">
+            <button type="button" class="menu-btn menu-btn--primary" id="btnPlay">
+              Play Game
+            </button>
+            <button type="button" class="menu-btn" id="btnLevels">
+              Level Selection
+            </button>
+            <button type="button" class="menu-btn" id="btnHowToPlay">
+              How to Play
+            </button>
+            <button type="button" class="menu-btn" id="btnSound" aria-pressed="true">
+              Sound: ON
+            </button>
+            <button type="button" class="menu-btn" id="btnCredits">
+              Credits
+            </button>
+          </nav>
+        </div>
+      </section>
+
+      <!-- Sub-panel Modal (Level Selection / How to Play / Credits) -->
+      <section class="modal-overlay is-hidden" id="menuModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-card">
+          <h2 class="modal-title" id="modalTitle"></h2>
+          <div class="menu-divider" aria-hidden="true"></div>
+          <div class="modal-body" id="modalBody"></div>
+          <button type="button" class="menu-btn menu-btn--small" id="btnModalBack">
+            Back to Menu
+          </button>
+        </div>
+      </section>
+
+      <!-- Minimal In-Game Return Button -->
+      <button type="button" class="hud-back-btn is-hidden" id="btnBackToMenu">
+        Main Menu
+      </button>
+    </div>
   </main>
 
   <script src="game.js"></script>
 </body>
 </html>
+
